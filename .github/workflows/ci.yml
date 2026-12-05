@@ -31,10 +31,10 @@ name: CI
 
 on:
   pull_request:
-    branches: [dev]
+    branches: [dev, custom]
     types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
-    branches: [dev]
+    branches: [dev, custom]
   workflow_dispatch:
 
 permissions:
@@ -136,7 +136,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/dev' }}
+          save-if: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/custom' }}
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -176,7 +176,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/dev' }}
+          save-if: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/custom' }}
 
       # The terminal tests start the installed shells (zsh and fish are skipped when missing); the
       # font tests need a monospace font and a CJK font.
