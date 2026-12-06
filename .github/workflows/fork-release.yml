@@ -1,19 +1,22 @@
 name: Fork release
 
-# 本 fork 的发布：推送 `v<VERSION>` 形式的 tag（如 `v0.2.441-1`）时，编出 Apple 芯片（arm64）的
-# dmg，建一个 GitHub Release 挂上去。
+# 本 fork 的发布：推送 `v<VERSION>` 形式的 tag（如 `v0.2.441-2`）时，编出 macOS（Apple 芯片）、
+# Windows 和 Linux（x86_64、ARM64）的安装包，建一个 GitHub Release 挂上去。手动运行（Actions
+# 页面或 API 的 workflow_dispatch）只编包、不发布，用来试构建。
 #
-# 和官方发布的区别：没有 Apple 签名和公证（只有临时签名，首次打开要手动放行），也不配置更新
-# 通道（不跑 release/common/config.mjs：它把通道指向官方服务器，装好后会自动更新成官方版本）。
+# 和官方发布的区别：没有 Apple 签名、公证和 Windows 代码签名；不配置更新通道（不跑
+# release/common/config.mjs：它把通道指向官方服务器，装好后会自动更新成官方版本）。Arch 包
+# 只在没有后缀的版本号上打（见 release/linux/arch/package.sh），fork 的版本号都带后缀，所以没有。
 #
-# tag 必须带数字后缀，与官方的版本号区分；必须等于 `v` 加 VERSION 文件里的版本号，且指向已合并进
-# custom 的提交，否则不构建。官方的 release.yml 也会被这个 tag 触发，但它只在 DEEIX-AI/Winc 运行，
-# 在 fork 里全部跳过。
+# tag 必须带数字后缀，与官方的版本号区分；必须等于 `v` 加 VERSION 文件里的版本号，指向已合并进
+# custom 的提交，并且有这一版的发布说明 `.github/release-notes/<版本号>.md`，否则不构建。官方的
+# release.yml 也会被这个 tag 触发，但它只在 DEEIX-AI/Winc 运行，在 fork 里全部跳过。
 
 on:
   push:
     tags:
       - "v*.*.*-[0-9]*"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -31,7 +34,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Tag matches VERSION and is merged into custom
+      - name: Tag matches VERSION, is merged into custom and has release notes
+        if: github.ref_type == 'tag'
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -45,8 +49,51 @@ jobs:
             echo "::error::tag ${TAG} 指向的提交没有合并进 custom"
             exit 1
           fi
+          if [[ ! -s ".github/release-notes/${version}.md" ]]; then
+            echo "::error::没有发布说明 .github/release-notes/${version}.md"
+            exit 1
+          fi
+      - name: VERSION is valid
+        run: node release/common/version.mjs
 
-  # Windows 的远端服务进程要 MSVC 的链接器，只能在 Windows 上编；其余平台的在 macOS 那一步编。
+  # 远端的服务进程打进每个安装包。Linux 和 macOS 的在 macOS 上编（macOS 的要 Apple 的 SDK），
+  # Windows 的要 MSVC 的链接器，只能在 Windows 上编。
+  remote-servers:
+    name: Remote servers
+    needs: check
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: ./.github/actions/build-setup
+        with:
+          target: aarch64-apple-darwin
+          source-sha: ${{ github.sha }}
+      - name: Compile remote servers
+        run: cargo xtask server
+      - name: Check the remote servers
+        run: |
+          for arch in x86_64 aarch64; do
+            file -b "target/remote-server/winc-server-Linux-$arch" | grep -q '^ELF 64-bit'
+          done
+          darwin=target/remote-server/winc-server-Darwin
+          file -b "$darwin-arm64" | grep -q 'Mach-O 64-bit executable arm64'
+          file -b "$darwin-x86_64" | grep -q 'Mach-O 64-bit executable x86_64'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: remote-servers
+          path: target/remote-server/winc-server-*
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
   windows-servers:
     name: Windows remote servers
     needs: check
@@ -83,9 +130,9 @@ jobs:
 
   macos:
     name: macOS arm64
-    needs: [check, windows-servers]
+    needs: [remote-servers, windows-servers]
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: 0
       TARGET: aarch64-apple-darwin
@@ -104,13 +151,11 @@ jobs:
         run: |
           cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
           cargo xtask icons "target/$TARGET/release/bundle/icons"
-      # Linux 和 macOS 的远端服务进程，打进应用包后才能连接这些远端主机。
-      - name: Compile remote servers
-        run: cargo xtask server
-      - name: Download Windows remote servers
+      - name: Download remote servers
         uses: actions/download-artifact@v8
         with:
-          name: remote-servers-windows
+          pattern: remote-servers*
+          merge-multiple: true
           path: target/remote-server
       # 下载的文件不保留可执行权限。
       - name: Restore executable bits
@@ -122,25 +167,244 @@ jobs:
         run: bash release/macos/package.sh dmg "$TARGET"
       - name: Verify DMG
         run: bash release/macos/package.sh verify "$TARGET"
+      - name: Stage package
+        run: |
+          version="$(node release/common/version.mjs)"
+          mkdir -p "$RUNNER_TEMP/package"
+          cp "target/$TARGET/release/bundle/dmg/Winc-$version-macos-arm64.dmg" \
+            "$RUNNER_TEMP/package/"
       - uses: actions/upload-artifact@v7
         with:
-          name: dmg
-          path: target/${{ env.TARGET }}/release/bundle/dmg/*.dmg
+          name: package-macos-arm64
+          path: ${{ runner.temp }}/package
           compression-level: 0
           if-no-files-found: error
           overwrite: true
 
+  windows:
+    name: Windows ${{ matrix.arch }}
+    needs: [remote-servers, windows-servers]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            watch-target: x86_64-unknown-linux-musl
+          - arch: arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            watch-target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      PLATFORM: windows-${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+      WATCH_TARGET: ${{ matrix.watch-target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: ./.github/actions/build-setup
+        with:
+          target: ${{ env.TARGET }}
+          source-sha: ${{ github.sha }}
+      # 打包脚本从这个文件读版本号；不含更新通道，与官方的 config.mjs 不同（见文件开头）。
+      - name: Configure build
+        run: |
+          node --input-type=module -e '
+            import { writeFileSync } from "node:fs";
+            import { msiVersion, version } from "./release/common/config.mjs";
+            const v = version();
+            const config = { version: v, msiVersion: msiVersion(v) };
+            writeFileSync(process.argv[1], JSON.stringify(config) + "\n");
+          ' "$RUNNER_TEMP/build-config.json"
+          cat "$RUNNER_TEMP/build-config.json"
+      - name: Compile
+        run: |
+          cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
+          cargo xtask icons "target/$TARGET/release/bundle/icons"
+      - name: Download remote servers
+        uses: actions/download-artifact@v8
+        with:
+          pattern: remote-servers*
+          merge-multiple: true
+          path: target/remote-server
+      - name: Restore executable bits
+        run: chmod +x target/remote-server/winc-server-*
+      # WSL 里用的文件监视程序：静态链接、没有 C 代码，Rust 自带的链接器就能在 Windows 上编。
+      - name: Compile WSL file watcher
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+        run: |
+          rustup target add "$WATCH_TARGET"
+          cargo build --release --locked --target "$WATCH_TARGET" -p winc-watch
+      - name: Fetch console host
+        shell: pwsh
+        run: |
+          ./release/windows/conpty.ps1 -Destination "target/$env:TARGET/release" `
+            -Target $env:TARGET
+      - name: Install native packaging tools
+        shell: pwsh
+        run: |
+          choco install nsis --version=3.11 --allow-downgrade --yes --no-progress
+          choco install wixtoolset --version=3.14.1 --allow-downgrade --yes --no-progress
+      - name: Bundle NSIS and MSI installers
+        run: pwsh -NoProfile -File release/windows/package.ps1 -Phase installers -Target "$TARGET"
+      - name: Package portable
+        shell: pwsh
+        run: ./release/windows/package.ps1 -Phase portable -Target $env:TARGET
+      - name: Verify installers
+        shell: pwsh
+        run: ./release/windows/verify.ps1 -Target $env:TARGET
+      - name: Stage package
+        run: |
+          version="$(node release/common/version.mjs)"
+          bundle="target/$TARGET/release/bundle"
+          stem="Winc-$version-$PLATFORM"
+          mkdir -p "$RUNNER_TEMP/package"
+          cp "$bundle/nsis/$stem-setup.exe" "$bundle/msi/$stem.msi" \
+            "$bundle/portable/$stem-portable.zip" "$RUNNER_TEMP/package/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-windows-${{ matrix.arch }}
+          path: ${{ runner.temp }}/package
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  linux:
+    name: Linux ${{ matrix.arch }}
+    needs: [remote-servers, windows-servers]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      PLATFORM: linux-${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: ./.github/actions/build-setup
+        with:
+          target: ${{ env.TARGET }}
+          source-sha: ${{ github.sha }}
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libwayland-dev \
+            libx11-dev libxi-dev libxcursor-dev libxrandr-dev desktop-file-utils squashfs-tools \
+            patchelf
+      # 在支持的最旧的 glibc 上编（release/linux/baseline.env），不用运行机器自带的。
+      - name: Compile
+        run: |
+          baseline=release/linux/baseline.sh
+          bash "$baseline" cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
+          bash "$baseline" cargo xtask icons "target/$TARGET/release/bundle/icons"
+      - name: Verify glibc baseline
+        run: |
+          release="target/$TARGET/release"
+          bash release/linux/verify-baseline.sh "$release/winc" "$release/winc-pty"
+      - name: Download remote servers
+        uses: actions/download-artifact@v8
+        with:
+          pattern: remote-servers*
+          merge-multiple: true
+          path: target/remote-server
+      - name: Restore executable bits
+        run: chmod +x target/remote-server/winc-server-*
+      - name: Bundle and verify RPM package
+        run: bash release/linux/rpm/package.sh "$TARGET"
+      - name: Prepare native packaging tools
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node release/linux/download-tools.mjs
+      - name: Bundle deb and AppImage
+        env:
+          LINUXDEPLOY_DEBUG_LOG: ${{ runner.temp }}/linuxdeploy.log
+        run: bash release/linux/package.sh "$TARGET"
+      - name: Show linuxdeploy log
+        if: always()
+        run: cat "$RUNNER_TEMP/linuxdeploy.log" 2>/dev/null || echo "(no linuxdeploy log)"
+      - name: Verify AppImage and deb
+        run: |
+          set -euo pipefail
+          version="$(node release/common/version.mjs)"
+          bundle="target/$TARGET/release/bundle"
+          stem="Winc-$version-$PLATFORM"
+          servers=(Linux-x86_64 Linux-aarch64 Darwin-arm64 Darwin-x86_64)
+          servers+=(Windows-x86_64 Windows-aarch64)
+          workdir="$(mktemp -d)"
+          image="$GITHUB_WORKSPACE/$bundle/appimage/$stem.AppImage"
+          (cd "$workdir" && "$image" --appimage-extract >/dev/null 2>&1)
+          for server in "${servers[@]}"; do
+            test -f "$workdir/squashfs-root/usr/lib/winc/winc-server-$server"
+          done
+          libs="$workdir/squashfs-root/usr/lib"
+          if find "$libs" -name 'libwayland*' -print -quit | grep -q .; then
+            echo "::error::AppImage 里不应带 Wayland 的库"
+            exit 1
+          fi
+          dpkg-deb --contents "$bundle/deb/$stem.deb" > "$workdir/deb-contents"
+          grep -q ./usr/bin/winc-pty "$workdir/deb-contents"
+          grep -q ./usr/bin/winc "$workdir/deb-contents"
+          for server in "${servers[@]}"; do
+            grep -q "./usr/lib/winc/winc-server-$server" "$workdir/deb-contents"
+          done
+      - name: Stage package
+        run: |
+          version="$(node release/common/version.mjs)"
+          bundle="target/$TARGET/release/bundle"
+          stem="Winc-$version-$PLATFORM"
+          mkdir -p "$RUNNER_TEMP/package"
+          cp "$bundle/appimage/$stem.AppImage" "$bundle/deb/$stem.deb" "$bundle/rpm/$stem.rpm" \
+            "$RUNNER_TEMP/package/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/package
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  # 发布说明：这一版的变化（.github/release-notes/<版本号>.md），后面接下载表和安装提示，格式同
+  # 官方的发布说明（见 release/common/publish.mjs）。
   publish:
     name: Publish release
-    needs: macos
+    if: github.ref_type == 'tag'
+    needs: [macos, windows, linux]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/download-artifact@v8
         with:
-          name: dmg
-          path: dmg
+          pattern: package-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/assets
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -148,12 +412,34 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          cat > notes.md <<'EOF'
-          Apple 芯片（arm64）的 dmg，没有 Apple 签名和公证，不会自动更新。
+          version="$(node release/common/version.mjs)"
+          stem="Winc-${version}"
+          assets="$RUNNER_TEMP/assets"
+          (cd "$assets" && sha256sum -- * > SHA256SUMS)
+          notes="$RUNNER_TEMP/notes.md"
+          {
+            cat ".github/release-notes/${version}.md"
+            cat <<EOF
 
-          首次打开：把 Winc 拖进「应用程序」后，在终端运行
-          `xattr -dr com.apple.quarantine /Applications/winc.app`，
-          或者在「系统设置 → 隐私与安全性」里点「仍要打开」。
+          ### ⏬ Download
+
+          | Platform | Download |
+          | --- | --- |
+          | macOS · Apple silicon | \`${stem}-macos-arm64.dmg\` |
+          | Linux · x86_64 | \`${stem}-linux-x64.AppImage\`, \`.deb\` or \`.rpm\` |
+          | Linux · ARM64 | \`${stem}-linux-arm64.AppImage\`, \`.deb\` or \`.rpm\` |
+          | Windows · x86_64 | \`${stem}-windows-x64-setup.exe\` |
+          | Windows · x86_64 · MSI | \`${stem}-windows-x64.msi\` |
+          | Windows · x86_64 · Portable | \`${stem}-windows-x64-portable.zip\` |
+          | Windows · ARM64 | \`${stem}-windows-arm64-setup.exe\` |
+          | Windows · ARM64 · MSI | \`${stem}-windows-arm64.msi\` |
+          | Windows · ARM64 · Portable | \`${stem}-windows-arm64-portable.zip\` |
+
+          Checksums are in \`SHA256SUMS\`. Based on Winc v${version%%-*}. The packages are not
+          signed and do not update themselves. On macOS, run
+          \`xattr -dr com.apple.quarantine /Applications/winc.app\` before the first launch; on
+          Windows, choose "More info" and "Run anyway" if SmartScreen stops the installer.
           EOF
-          gh release create "$TAG" dmg/*.dmg --verify-tag --latest --title "$TAG" \
-            --notes-file notes.md
+          } > "$notes"
+          gh release create "$TAG" "$assets"/* --verify-tag --latest --title "$TAG" \
+            --notes-file "$notes"
