@@ -48,7 +48,9 @@ impl App {
             }
             MenuCommand::OpenGroup(_) => Some(MenuIcon::Folders),
             MenuCommand::GroupFolder(..) => Some(MenuIcon::Folder),
-            MenuCommand::ShowTab(i) => self.editor.documents.get(i).map(|_| MenuIcon::Tab(i)),
+            MenuCommand::ShowTab(i) | MenuCommand::CompareWithTab(i) => {
+                self.editor.documents.get(i).map(|_| MenuIcon::Tab(i))
+            }
             MenuCommand::UseLanguage(_) | MenuCommand::UsePlainText => {
                 let language = match command {
                     MenuCommand::UseLanguage(i) => winc_syntax::languages().get(i).copied()?,
