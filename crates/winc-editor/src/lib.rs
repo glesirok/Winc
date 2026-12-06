@@ -978,6 +978,12 @@ pub fn untitled_number(name: &str) -> Option<usize> {
     digits.parse().ok()
 }
 
+/// 能否用作未命名文档的名字：不为空，首尾没有空白，不含 `/` 和 `\`（名字是另存为时默认的
+/// 文件名）。
+pub fn untitled_name_allowed(name: &str) -> bool {
+    !name.is_empty() && name.trim() == name && !name.contains(['/', '\\'])
+}
+
 /// 返回路径的最后一段（文件名或目录名），远端路径按远端的写法；没有最后一段（如根目录）时
 /// 返回 `None`。
 pub fn file_name(path: &Path) -> Option<Cow<'_, str>> {

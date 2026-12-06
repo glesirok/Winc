@@ -566,3 +566,68 @@ fn backup_cursors_during_provisional_edits_point_into_the_earlier_content() {
     assert_eq!(backups.read_all()[0].selection, Selection::point(7));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn untitled_tab_names_come_back_after_a_restart() {
+    let dir = scratch("untitled-names");
+    let backups = Backups::new(&dir.join("backups"), None);
+    let mut editor = Editor::default();
+    for (i, name) in ["草稿", "new 2", "new 5"].into_iter().enumerate() {
+        editor.new_untitled();
+        editor.documents[i].untitled_name = Some(name.to_owned());
+        type_into(&mut editor.documents[i], 0, "内容");
+        let snapshot = backups.snapshot(&editor.documents[i], &untitled_name(), i);
+        snapshot.unwrap().write().unwrap();
+    }
+
+    let read = backups.read_all();
+    let saved: Vec<Option<&str>> = read.iter().map(|b| b.name.as_deref()).collect();
+    assert_eq!(saved, [Some("草稿"), Some("new 2"), Some("new 5")]);
+    let mut next = Editor::default();
+    for backup in &read {
+        next.restore_backup(backup).unwrap();
+    }
+    let names: Vec<String> = (next.documents.iter())
+        .map(|doc| doc.name().into_owned())
+        .collect();
+    assert_eq!(names, ["草稿", "new 2", "new 5"]);
+    assert!(next.documents.iter().all(Document::is_dirty));
+    // 恢复的名字照样占号。
+    next.new_untitled();
+    assert_eq!(next.active().unwrap().name(), "new 1");
+    next.new_untitled();
+    assert_eq!(next.active().unwrap().name(), "new 3");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn untitled_backups_without_a_usable_name_are_numbered_without_clashes() {
+    let dir = scratch("untitled-old-names");
+    let backups = Backups::new(&dir.join("backups"), None);
+    fs::create_dir_all(backups.dir()).unwrap();
+    // 旧版本的备份头里没有名字；名字含 `/` 的头是损坏的，名字不用；第二个备份的 `new 1` 在恢复
+    // 时已被第一个自动编的号占用。
+    let headers = [
+        r#"{"anchor":0,"head":0,"tab":0}"#,
+        r#"{"anchor":0,"head":0,"tab":1,"name":"new 1"}"#,
+        r#"{"anchor":0,"head":0,"tab":2,"name":"a/b"}"#,
+        r#"{"anchor":0,"head":0,"tab":3,"name":"草稿"}"#,
+    ];
+    for (i, header) in headers.iter().enumerate() {
+        let text = format!("{MAGIC}{header}\n内容{i}");
+        fs::write(backups.dir().join(format!("untitled-{i}")), text).unwrap();
+    }
+
+    let read = backups.read_all();
+    let saved: Vec<Option<&str>> = read.iter().map(|b| b.name.as_deref()).collect();
+    assert_eq!(saved, [None, Some("new 1"), None, Some("草稿")]);
+    let mut next = Editor::default();
+    for backup in &read {
+        next.restore_backup(backup).unwrap();
+    }
+    let names: Vec<String> = (next.documents.iter())
+        .map(|doc| doc.name().into_owned())
+        .collect();
+    assert_eq!(names, ["new 1", "new 2", "new 3", "草稿"]);
+    let _ = fs::remove_dir_all(&dir);
+}

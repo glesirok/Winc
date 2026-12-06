@@ -23,7 +23,7 @@ use winc_config::Json;
 use winc_core::Selection;
 use winc_core::text::LineEnding;
 
-use crate::{Document, Editor, Encoding, LoadedFile, Opened};
+use crate::{Document, Editor, Encoding, LoadedFile, Opened, untitled_number};
 
 /// 备份文件第一行的前缀，用于识别文件是否由 winc 写出，以及格式版本（当前为 1）。
 const MAGIC: &str = "winc-backup 1 ";
@@ -83,6 +83,9 @@ pub struct Backup {
     pub file: PathBuf,
     /// 对应的文件；未命名的新文件为 `None`。
     pub path: Option<PathBuf>,
+    /// 未命名文档在标签上显示的名字（[`Document::untitled_name`]）；有路径，或旧版本写的备份头中
+    /// 缺失时为 `None`，恢复时按 [`Editor::next_untitled_name`] 编号。
+    pub name: Option<String>,
     /// 正文在文件里从第几个字节开始（第一行之后）。
     body: u64,
     /// 写备份时磁盘文件的修改时间。
@@ -233,6 +236,8 @@ impl Backups {
         if let Some(path) = &doc.path {
             let path = path.to_string_lossy().into_owned();
             fields.push(("path".to_owned(), Json::String(path)));
+        } else if let Some(name) = &doc.untitled_name {
+            fields.push(("name".to_owned(), Json::String(name.clone())));
         }
         // 纪元之前的修改时间不记录：读取时只接受非负的秒数。
         if let Some(stamp) = doc.disk_mtime().filter(|stamp| stamp.secs >= 0) {
@@ -413,7 +418,8 @@ pub fn remove(file: &Path) -> io::Result<()> {
 
 /// 为未命名的文档生成备份文件名。
 ///
-/// 名字由时间（纳秒）、进程号和计数组成，同一目录中不会与已有的备份重名。
+/// 与标签上显示的名字（[`Document::untitled_name`]，备份头中的 `name`）无关。名字由时间
+/// （纳秒）、进程号和计数组成，同一目录中不会与已有的备份重名。
 pub fn untitled_name() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -487,6 +493,21 @@ impl Editor {
         }
 
         let index = self.new_untitled();
+        // 备份记下的名字覆盖刚编的号。`new N` 已被别的未命名文档占用时（例如旧版本的备份在它
+        // 之前恢复、编了这个号）保留刚编的号，不出现两个相同的号；其他名字照原样恢复。
+        let name = backup.name.clone().filter(|_| backup.path.is_none());
+        let taken = |name: &str| {
+            untitled_number(name).is_some()
+                && (self.documents.iter().enumerate()).any(|(i, doc)| {
+                    i != index
+                        && doc.path.is_none()
+                        && doc.title.is_none()
+                        && doc.untitled_name.as_deref() == Some(name)
+                })
+        };
+        if let Some(name) = name.filter(|name| !taken(name)) {
+            self.documents[index].untitled_name = Some(name);
+        }
         let doc = &mut self.documents[index];
         doc.restore_unsaved(&text, None, backup.selection, false);
         restore_format(doc, backup);
@@ -547,6 +568,9 @@ fn read_header(file: &Path) -> Option<Backup> {
             .and_then(Json::as_str)
             .filter(|p| !p.is_empty())
             .map(PathBuf::from),
+        name: (header.get("name").and_then(Json::as_str))
+            .filter(|name| crate::untitled_name_allowed(name))
+            .map(str::to_owned),
         body: first.len() as u64,
         mtime,
         selection: Selection::new(count("anchor")?, count("head")?),
