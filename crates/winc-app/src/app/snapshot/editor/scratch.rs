@@ -194,3 +194,18 @@ fn untitled_tabs_are_renamed_from_the_tab_menu_and_the_palette() {
     assert!(app.bars.goto_input.is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 另存为时默认的文件名用标签上的名字：新建的是 `new N`，改过名的是新名字，都加所用语言的
+/// 扩展名。
+#[test]
+fn saving_an_untitled_tab_suggests_its_name() {
+    let mut app = blank_app(false);
+    app.new_file();
+    app.new_file();
+    let id = app.editor.active().unwrap().id;
+    assert_eq!(app.save_name(id), "new 2.txt");
+    app.rename_untitled(id, "会议记录");
+    assert_eq!(app.save_name(id), "会议记录.txt");
+    app.use_language(winc_syntax::detect("a.md"));
+    assert_eq!(app.save_name(id), "会议记录.md");
+}
