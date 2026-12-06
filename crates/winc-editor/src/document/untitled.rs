@@ -26,6 +26,15 @@ impl Document {
             return false;
         }
         self.untitled_name = Some(name.to_owned());
+        self.named = true;
         true
+    }
+
+    /// 是否为用户改过名的未命名文档。
+    ///
+    /// 改名说明这个标签对用户有用：内容为空时也备份、重启后恢复，启动时新建的空白标签改过名后
+    /// 也不再被打开的文件替换。
+    pub fn is_named(&self) -> bool {
+        self.named && self.path.is_none()
     }
 }

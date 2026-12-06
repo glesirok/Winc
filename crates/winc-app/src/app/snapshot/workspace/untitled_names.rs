@@ -43,3 +43,31 @@ fn untitled_tab_names_survive_a_restart_even_when_they_repeat() {
     assert_eq!(text("new 1"), "内容");
     assert_eq!(text("new 2"), "旧内容");
 }
+
+/// 改过名的空白未命名标签也备份，重启后恢复，再次重启也还在；没改名的空白标签照旧不恢复。
+#[test]
+fn a_renamed_empty_untitled_tab_survives_restarts() {
+    let root = backup_root("named-empty");
+    let mut app = blank_app(false);
+    app.backup.root = Some(root.clone());
+    app.new_file();
+    app.new_file();
+    let id = app.editor.active().unwrap().id;
+    app.rename_untitled(id, "待办");
+    back_up_now(&mut app);
+    drop(app);
+
+    for _ in 0..2 {
+        let mut editor = Editor::default();
+        let restored = crate::app::restore_at_launch(&mut editor, None, Some(&root));
+        let names: Vec<String> = (editor.tabs().iter())
+            .map(|d| d.name().into_owned())
+            .collect();
+        assert_eq!(names, ["待办"]);
+        assert!(!editor.tabs()[0].is_dirty());
+        let mut app = App::for_test(editor, Config::default());
+        app.backup.root = Some(root.clone());
+        app.adopt_restored(restored);
+        back_up_now(&mut app);
+    }
+}

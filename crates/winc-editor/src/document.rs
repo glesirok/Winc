@@ -545,6 +545,8 @@ pub struct Document {
     /// 是否由 [`Document::make_untitled`] 从输出标签转来：[`Document::make_output`] 只把这样的
     /// 文档恢复为输出标签，普通的未命名文档同样有 `untitled_name`，不能据此判断。
     from_output: bool,
+    /// 未命名文档的名字是否由用户改过（见 [`Document::is_named`]）。
+    pub(crate) named: bool,
     /// 未命名文档的初始文本是否为空。
     empty_origin: bool,
     /// 阅读标签的内容：编辑区显示排版后的 Markdown，没有可切换的源代码，文本为空。
@@ -681,6 +683,7 @@ impl Document {
             title: None,
             untitled_name: None,
             from_output: false,
+            named: false,
             empty_origin: text.rope().is_some_and(|rope| rope.len_chars() == 0),
             reading: None,
             revision: 0,

@@ -647,3 +647,32 @@ fn saved_untitled_names_come_back_as_they_were_and_numbered_tabs_avoid_them() {
     assert_eq!(names(&next), ["new 3", "new 1", "new 2", "草稿", "草稿"]);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn renamed_empty_untitled_tabs_are_backed_up() {
+    let dir = scratch("named-empty");
+    let backups = Backups::new(&dir.join("backups"), None);
+    let mut editor = Editor::default();
+    editor.new_untitled();
+    editor.new_untitled();
+    // 新建的空白标签不备份；改过名的空白标签也备份，改名不算修改内容。
+    assert!(!Backups::wanted(&editor.documents[0]));
+    assert!(editor.documents[1].rename_untitled("待办"));
+    assert!(!editor.documents[1].is_dirty());
+    assert!(Backups::wanted(&editor.documents[1]));
+    let snapshot = backups.snapshot(&editor.documents[1], &untitled_name(), 1);
+    snapshot.unwrap().write().unwrap();
+
+    let read = backups.read_all();
+    assert_eq!(read.len(), 1);
+    assert!(read[0].named);
+    let mut next = Editor::default();
+    next.restore_backup(&read[0]).unwrap();
+    let doc = &next.documents[0];
+    assert_eq!(doc.name(), "待办");
+    assert!(doc.is_named());
+    assert!(!doc.is_dirty());
+    // 恢复以后仍然要备份，再次重启也还在。
+    assert!(Backups::wanted(doc));
+    let _ = fs::remove_dir_all(&dir);
+}

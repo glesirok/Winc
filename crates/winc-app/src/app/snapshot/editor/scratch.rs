@@ -209,3 +209,21 @@ fn saving_an_untitled_tab_suggests_its_name() {
     app.use_language(winc_syntax::detect("a.md"));
     assert_eq!(app.save_name(id), "会议记录.md");
 }
+
+/// 启动时新建的空白标签改过名以后，不再被第一个打开的文件替换。
+#[test]
+fn a_renamed_startup_file_is_not_replaced() {
+    let dir = sample_folder("scratch-renamed-startup");
+    let mut app = blank_app(false);
+    app.config.new_file_on_startup = Some(true);
+    app.start_with_new_file();
+    let id = app.editor.active().unwrap().id;
+    app.rename_untitled(id, "待办");
+    assert!(!app.is_blank());
+    app.open_path(&dir.join("a.txt"));
+    let names: Vec<String> = (app.editor.documents.iter())
+        .map(|d| d.name().into_owned())
+        .collect();
+    assert_eq!(names, ["待办", "a.txt"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -86,6 +86,8 @@ pub struct Backup {
     /// 未命名文档在标签上显示的名字（[`Document::untitled_name`]）；有路径，或旧版本写的备份头中
     /// 缺失时为 `None`，恢复时按 [`Editor::next_untitled_name`] 编号。
     pub name: Option<String>,
+    /// 未命名文档的名字是否由用户改过（[`Document::is_named`]）；备份头中缺失时为 `false`。
+    pub named: bool,
     /// 正文在文件里从第几个字节开始（第一行之后）。
     body: u64,
     /// 写备份时磁盘文件的修改时间。
@@ -205,15 +207,19 @@ impl Backups {
         }
     }
 
-    /// 是否需要备份 `doc`：有未保存的修改、可编辑、不是输出标签，且内容整份在内存里（不是按需
-    /// 从磁盘读的大文件 `LargeText`：它的原文在磁盘上，退出时仍然询问是否保存）。
+    /// 是否需要备份 `doc`：有未保存的修改（或是用户改过名的未命名文档，内容为空也备份，见
+    /// [`Document::is_named`]）、可编辑、不是输出标签，且内容整份在内存里（不是按需从磁盘读的大
+    /// 文件 `LargeText`：它的原文在磁盘上，退出时仍然询问是否保存）。
     ///
     /// 不限大小：大的文档也整份备份，只是备份间隔更长（winc-app 的 `backup_delay`）；写入时按块
     /// 流式写出，不另外复制整个文档。
     ///
     /// 正在预览的 SVG 仍然备份：预览只是暂时只读，内容仍然是用户未保存的修改。
     pub fn wanted(doc: &Document) -> bool {
-        doc.was_dirty() && doc.text_editable() && doc.title.is_none() && doc.text().rope().is_some()
+        (doc.was_dirty() || doc.is_named())
+            && doc.text_editable()
+            && doc.title.is_none()
+            && doc.text().rope().is_some()
     }
 
     /// 取 `doc` 当前内容的快照；`tab` 是文档当前的标签序号（从 0 起）。
@@ -238,6 +244,9 @@ impl Backups {
             fields.push(("path".to_owned(), Json::String(path)));
         } else if let Some(name) = &doc.untitled_name {
             fields.push(("name".to_owned(), Json::String(name.clone())));
+            if doc.is_named() {
+                fields.push(("named".to_owned(), Json::Bool(true)));
+            }
         }
         // 纪元之前的修改时间不记录：读取时只接受非负的秒数。
         if let Some(stamp) = doc.disk_mtime().filter(|stamp| stamp.secs >= 0) {
@@ -497,6 +506,7 @@ impl Editor {
         // 标签同名时由调用方改号（见 [`Editor::renumber_if_taken`]）。
         if let Some(name) = backup.name.clone().filter(|_| backup.path.is_none()) {
             self.documents[index].untitled_name = Some(name);
+            self.documents[index].named = backup.named;
         }
         let doc = &mut self.documents[index];
         doc.restore_unsaved(&text, None, backup.selection, false);
@@ -561,6 +571,7 @@ fn read_header(file: &Path) -> Option<Backup> {
         name: (header.get("name").and_then(Json::as_str))
             .filter(|name| crate::untitled_name_allowed(name))
             .map(str::to_owned),
+        named: header.get("named").and_then(Json::as_bool).unwrap_or(false),
         body: first.len() as u64,
         mtime,
         selection: Selection::new(count("anchor")?, count("head")?),
