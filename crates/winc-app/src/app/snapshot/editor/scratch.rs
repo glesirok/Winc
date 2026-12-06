@@ -97,7 +97,7 @@ fn the_first_opened_file_or_folder_replaces_the_startup_file() {
     assert_eq!(names(&app), ["a.txt"]);
     let mut app = started();
     app.open_folder_now(&dir);
-    assert!(!names(&app).contains(&"untitled".to_owned()));
+    assert!(!names(&app).contains(&"new 1".to_owned()));
 
     // 修改过的不替换；用户自己新建的文件也不替换。
     let mut app = started();
@@ -105,11 +105,11 @@ fn the_first_opened_file_or_folder_replaces_the_startup_file() {
     app.paste();
     assert!(!app.is_blank());
     app.open_path(&dir.join("a.txt"));
-    assert_eq!(names(&app), ["untitled", "a.txt"]);
+    assert_eq!(names(&app), ["new 1", "a.txt"]);
     let mut app = blank_app(false);
     app.new_file();
     app.open_path(&dir.join("a.txt"));
-    assert_eq!(names(&app), ["untitled", "a.txt"]);
+    assert_eq!(names(&app), ["new 1", "a.txt"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -120,19 +120,19 @@ fn saving_an_untitled_file_suggests_the_extension_of_its_language() {
     let mut app = blank_app(false);
     app.new_file();
     let id = app.editor.active().unwrap().id;
-    assert_eq!(app.save_name(id), "untitled.txt");
+    assert_eq!(app.save_name(id), "new 1.txt");
     app.use_language(winc_syntax::detect("a.md"));
-    assert_eq!(app.save_name(id), "untitled.md");
+    assert_eq!(app.save_name(id), "new 1.md");
     app.use_language(winc_syntax::detect("Makefile"));
-    assert_eq!(app.save_name(id), "untitled.mk");
+    assert_eq!(app.save_name(id), "new 1.mk");
     assert_eq!(pasted(&mut app, "{\"a\":1}"), "json");
     let id = app.editor.active().unwrap().id;
     let name = app.save_name(id);
-    assert_eq!(name, "untitled.json");
+    assert_eq!(name, "new 2.json");
     app.on_picked(Pick::SaveAs(id), Some(dir.join(&name)));
     assert_eq!(language(&app), "json");
     // 已有名字的文件沿用原名，不随所选的语言改。
     app.use_language(winc_syntax::detect("a.md"));
-    assert_eq!(app.save_name(id), "untitled.json");
+    assert_eq!(app.save_name(id), "new 2.json");
     let _ = std::fs::remove_dir_all(&dir);
 }

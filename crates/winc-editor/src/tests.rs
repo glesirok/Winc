@@ -222,6 +222,53 @@ fn close_keeps_active_index_valid() {
 }
 
 #[test]
+fn new_untitled_tabs_take_the_lowest_free_number() {
+    let mut editor = Editor::default();
+    let names = |editor: &Editor| -> Vec<String> {
+        (editor.documents.iter())
+            .map(|doc| doc.name().into_owned())
+            .collect()
+    };
+    for _ in 0..3 {
+        editor.new_untitled();
+    }
+    assert_eq!(names(&editor), ["new 1", "new 2", "new 3"]);
+
+    // 关掉的标签空出的号被再次使用。
+    editor.close(1);
+    editor.new_untitled();
+    assert_eq!(names(&editor), ["new 1", "new 3", "new 2"]);
+
+    // 改成别的名字的标签不占号，改成 `new N` 的占用 N。
+    editor.documents[0].untitled_name = Some("草稿".to_owned());
+    editor.documents[1].untitled_name = Some("new 4".to_owned());
+    editor.new_untitled();
+    assert_eq!(editor.documents[3].name(), "new 1");
+    editor.new_untitled();
+    assert_eq!(editor.documents[4].name(), "new 3");
+    editor.new_untitled();
+    assert_eq!(editor.documents[5].name(), "new 5");
+
+    // 输出标签不是未命名文档，标题像 `new N` 也不占号。
+    let mut editor = Editor::default();
+    editor.show_output("new 1", "a\n");
+    editor.new_untitled();
+    assert_eq!(editor.active().unwrap().name(), "new 1");
+    assert_eq!(editor.active().unwrap().title, None);
+}
+
+#[test]
+fn only_plain_numbers_count_as_untitled_numbers() {
+    assert_eq!(untitled_number("new 1"), Some(1));
+    assert_eq!(untitled_number("new 12"), Some(12));
+    for name in [
+        "new 0", "new 01", "new", "new ", "new +1", "new 1 ", "New 1", "new 1a",
+    ] {
+        assert_eq!(untitled_number(name), None, "{name:?}");
+    }
+}
+
+#[test]
 fn open_deduplicates_by_canonical_path() {
     let dir = crate::test_util::scratch("editor");
     let path = dir.join("a.txt");

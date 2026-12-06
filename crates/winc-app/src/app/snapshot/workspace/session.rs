@@ -278,7 +278,7 @@ fn a_file_opened_at_launch_stays_active_after_unsaved_tabs_return() {
     let names: Vec<String> = (editor.tabs().iter())
         .map(|d| d.name().into_owned())
         .collect();
-    assert_eq!(names, ["a.txt", "untitled", "Cargo.toml"]);
+    assert_eq!(names, ["a.txt", "new 1", "Cargo.toml"]);
     assert_eq!(editor.active().unwrap().name(), "Cargo.toml");
     assert!(editor.tabs()[..2].iter().all(|doc| doc.is_dirty()));
 
@@ -615,7 +615,7 @@ fn quitting_keeps_unsaved_changes_for_next_time() {
         docs,
         [
             ("main.rs".into(), true),
-            ("untitled".into(), true),
+            ("new 1".into(), true),
             ("Cargo.toml".into(), false),
             ("gone.txt".into(), true),
         ]
