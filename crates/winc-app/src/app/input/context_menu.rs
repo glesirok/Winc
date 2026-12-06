@@ -290,7 +290,7 @@ pub enum MenuCommand {
     CompareWithSaved,
     /// 将文件与指定 Git 分支或标签中的版本比较。
     CompareWithBranch,
-    /// 标签菜单中的一项：给这个未命名标签改名。
+    /// 标签菜单中的一项：给这个标签改名（见 [`Action::RenameTab`]）。
     RenameTab,
     /// 标签菜单中的一项：把这个标签与当前标签比较。
     CompareWithActive,

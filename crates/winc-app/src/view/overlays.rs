@@ -255,11 +255,26 @@ pub(super) fn draw_goto(app: &mut App, frame: &mut Frame<'_>) {
                 t!("workspace-rename-branch-placeholder"),
                 t!("workspace-rename-branch-hint").to_owned(),
             ),
-            crate::app::PromptKind::RenameTab { .. } => (
-                t!("workspace-rename-tab-title"),
-                t!("workspace-rename-tab-placeholder"),
-                t!("workspace-rename-tab-hint").to_owned(),
-            ),
+            // 文件改的是磁盘上的文件名，标题写明。
+            crate::app::PromptKind::RenameTab { id } => {
+                let file = (app.editor.document(*id)).is_some_and(|doc| doc.path.is_some());
+                let (title, placeholder) = if file {
+                    (
+                        t!("workspace-rename-file-title"),
+                        t!("workspace-tree-rename-placeholder"),
+                    )
+                } else {
+                    (
+                        t!("workspace-rename-tab-title"),
+                        t!("workspace-rename-tab-placeholder"),
+                    )
+                };
+                (
+                    title,
+                    placeholder,
+                    t!("workspace-rename-tab-hint").to_owned(),
+                )
+            }
             crate::app::PromptKind::NewTag { at } => (
                 t!("workspace-tag-title"),
                 t!("workspace-tag-placeholder"),

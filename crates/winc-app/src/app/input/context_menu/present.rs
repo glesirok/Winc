@@ -807,8 +807,8 @@ impl App {
                 if crate::app::editor::compare::comparable(doc) {
                     menu.extend(self.compare_tab_entries(*id));
                 }
-                // 未命名的标签可以改名；有路径的文件在文件树中重命名。
-                if doc.is_untitled() {
+                // 未命名标签改显示的名字，文件改磁盘上的文件名；输出、差异、终端等标签没有这一项。
+                if crate::app::workspace::tab_rename::renamable(doc) {
                     menu.extend([
                         MenuEntry::Separator,
                         MenuEntry::Item(MenuCommand::RenameTab, true),

@@ -138,7 +138,7 @@ fn saving_an_untitled_file_suggests_the_extension_of_its_language() {
 }
 
 /// 未命名的标签可以从标签菜单和命令面板改名：输入框预填现在的名字，去掉首尾空白，为空时不改，
-/// 含有 `/` 或 `\` 时不改并提示；只改名字不算修改内容。有路径的文件没有这一项。
+/// 含有 `/` 或 `\` 时不改并提示；只改名字不算修改内容。输出标签不能改名。
 #[test]
 fn untitled_tabs_are_renamed_from_the_tab_menu_and_the_palette() {
     use crate::app::input::context_menu::{MenuCommand, MenuTarget};
@@ -187,11 +187,14 @@ fn untitled_tabs_are_renamed_from_the_tab_menu_and_the_palette() {
     app.new_file();
     assert_eq!(app.editor.active().unwrap().name(), "new 1");
 
-    app.open_path(&dir.join("a.txt"));
-    let file = app.editor.active().unwrap().id;
-    assert_eq!(offered(&mut app, file), None);
-    assert!(!app.run_action(Action::RenameTab));
+    // 输出标签不能改名：菜单里没有这一项，命令面板说明原因。
+    let output = app.editor.show_output("输出", "x\n");
+    app.editor.active = Some(output);
+    let output = app.editor.active().unwrap().id;
+    assert_eq!(offered(&mut app, output), None);
+    assert!(app.run_action(Action::RenameTab));
     assert!(app.bars.goto_input.is_none());
+    assert_eq!(app.status.message.as_deref(), Some("这个标签页不能重命名"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -225,5 +228,52 @@ fn a_renamed_startup_file_is_not_replaced() {
         .map(|d| d.name().into_owned())
         .collect();
     assert_eq!(names, ["待办", "a.txt"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 有路径的文件也能从标签改名，改的是磁盘上的文件名，没有打开目录时也可以：输入框只选中扩展名
+/// 之前的部分；同名的项已存在时不改并提示原因。打开了目录时文件树随之更新。
+#[test]
+fn saved_files_are_renamed_from_the_tab_with_or_without_a_folder() {
+    use crate::app::input::context_menu::{MenuCommand, MenuTarget};
+    use crate::keymap::Action;
+    let dir = sample_folder("tab-rename-file");
+    let mut app = blank_app(false);
+    assert!(app.editor.root().is_none());
+    let (a, b) = (dir.join("a.txt"), dir.join("b.md"));
+    app.open_path(&a);
+    let id = app.editor.active().unwrap().id;
+    app.open_context_menu(MenuTarget::Tab(id), (0.0, 0.0));
+    assert!(menu_commands(&app).contains(&(MenuCommand::RenameTab, true)));
+    app.run_menu_command(MenuCommand::RenameTab);
+    let field = app.bars.goto_input.as_mut().unwrap();
+    assert_eq!((field.text(), field.selected_text()), ("a.txt", "a"));
+    field.set_text(" b.md ");
+    app.submit_prompt();
+    assert!(b.is_file() && !a.exists());
+    let doc = app.editor.active().unwrap();
+    assert_eq!((doc.id, doc.path.as_deref()), (id, Some(b.as_path())));
+
+    // 同名的项已存在：不改，说明原因。
+    assert!(app.run_action(Action::RenameTab));
+    app.bars.goto_input.as_mut().unwrap().set_text("short.rs");
+    app.submit_prompt();
+    assert!(b.is_file());
+    assert_eq!(
+        app.notices.take_text().as_deref(),
+        Some("无法重命名「b.md」：已存在同名项")
+    );
+
+    // 打开了目录：文件树换成新的名字。
+    let mut app = app_with(&dir, false);
+    let c = dir.join("c.md");
+    app.open_path(&b);
+    assert!(app.run_action(Action::RenameTab));
+    app.bars.goto_input.as_mut().unwrap().set_text("c.md");
+    app.submit_prompt();
+    assert!(c.is_file() && !b.exists());
+    let rows = app.editor.workspace.as_ref().unwrap().rows();
+    assert!(rows.iter().any(|e| e.name == "c.md"));
+    assert!(!rows.iter().any(|e| e.name == "b.md"));
     let _ = std::fs::remove_dir_all(&dir);
 }

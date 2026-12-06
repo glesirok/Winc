@@ -142,10 +142,15 @@ impl App {
             OpenRecentFile => self.open_recent_files(),
             Save => self.save_active(),
             RenameTab => {
-                let untitled = self.editor.active().filter(|doc| doc.is_untitled());
-                match untitled.map(|doc| doc.id) {
-                    Some(id) => self.open_untitled_rename(id),
-                    None => return false,
+                let Some(doc) = self.editor.active() else {
+                    return false;
+                };
+                // 输出、差异、终端等标签不能改名：说明原因，不让命令看起来没有反应。
+                if crate::app::workspace::tab_rename::renamable(doc) {
+                    let id = doc.id;
+                    self.open_tab_rename(id);
+                } else {
+                    self.flash(winc_i18n::t!("workspace-rename-tab-unavailable"));
                 }
             }
             SaveAs => {

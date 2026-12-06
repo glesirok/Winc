@@ -79,7 +79,7 @@ pub enum PromptKind {
     NewTag { at: String },
     /// 分支的新名称；`old` 为当前名称。
     RenameBranch { old: String },
-    /// 未命名标签 `id` 的新名字。
+    /// 标签 `id` 的新名字：未命名标签改显示的名字，文件改文件名。
     RenameTab { id: DocumentId },
     /// Vim 模式下查找的模式；`forward` 为真时向后文查找。
     VimSearch { forward: bool },

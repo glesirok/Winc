@@ -50,7 +50,8 @@ pub enum Action {
     OpenRecentFile,
     Save,
     SaveAs,
-    /// 给当前的未命名标签改名；有路径的文件用 `RenameFile`。
+    /// 给当前标签改名：未命名标签改显示的名字，文件改磁盘上的文件名。文件树中选中的项用
+    /// `RenameFile`。
     RenameTab,
     CloseTab,
     CloseOtherTabs,
@@ -566,7 +567,7 @@ impl Action {
             OpenRecentFile => t!("cmd-open-recent-file"),
             Save => t!("cmd-save"),
             SaveAs => t!("cmd-save-as"),
-            RenameTab => t!("cmd-rename-tab"),
+            RenameTab => t!("cmd-rename-file"),
             CloseTab => t!("cmd-close-tab"),
             CloseOtherTabs => t!("cmd-close-other-tabs"),
             CloseAllTabs => t!("cmd-close-all-tabs"),

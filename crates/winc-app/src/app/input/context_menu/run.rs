@@ -853,7 +853,7 @@ impl App {
             MenuCommand::CompareWithTab(i) => self.compare_with_tab(i, id),
             MenuCommand::RenameTab => {
                 self.activate_tab(index);
-                self.open_untitled_rename(id);
+                self.open_tab_rename(id);
             }
             MenuCommand::FileHistory => {
                 if let Some(path) = path {
