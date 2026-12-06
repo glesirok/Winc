@@ -290,6 +290,8 @@ pub enum MenuCommand {
     CompareWithSaved,
     /// 将文件与指定 Git 分支或标签中的版本比较。
     CompareWithBranch,
+    /// 标签菜单中的一项：给这个标签改名（见 [`Action::RenameTab`]）。
+    RenameTab,
     /// 标签菜单中的一项：把这个标签与当前标签比较。
     CompareWithActive,
     /// 标签菜单「与其他标签比较」中的一项：把这个标签与第 `i` 个标签比较，参数为 `documents` 的
@@ -710,7 +712,7 @@ impl MenuCommand {
             MenuCommand::CopyFileName => t!("cmd-copy-file-name"),
             MenuCommand::CopyAsPrompt => t!("menu-copy-as-prompt"),
             MenuCommand::CopyReference => t!("cmd-copy-reference"),
-            MenuCommand::Rename => t!("cmd-rename-file"),
+            MenuCommand::Rename | MenuCommand::RenameTab => t!("cmd-rename-file"),
             MenuCommand::Delete => t!("cmd-delete-file"),
             MenuCommand::Download => t!("menu-download"),
             MenuCommand::Close => t!("common-close"),
@@ -1109,6 +1111,7 @@ impl MenuCommand {
             MenuCommand::MoveTerminalToEditor => Action::MoveTerminalToEditor,
             MenuCommand::MoveTerminalToPanel => Action::MoveTerminalToPanel,
             MenuCommand::RenameTerminal => Action::RenameTerminal,
+            MenuCommand::RenameTab => Action::RenameTab,
             MenuCommand::CloseTerminal => Action::CloseTerminal,
             MenuCommand::DiffCopyToLeft => Action::DiffCopyToLeft,
             MenuCommand::DiffCopyToRight => Action::DiffCopyToRight,

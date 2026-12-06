@@ -26,4 +26,5 @@ pub(super) mod tab_selection;
 pub(super) mod tabs;
 pub(super) mod tree;
 mod tree_drag;
+mod untitled_names;
 pub(super) mod watch;

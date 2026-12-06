@@ -31,6 +31,7 @@ pub(crate) mod search_dialog;
 pub(super) mod session;
 pub(super) mod tab_drag;
 pub(crate) mod tab_names;
+pub(super) mod tab_rename;
 pub(crate) mod tab_switch;
 pub(super) mod tab_windows;
 pub(super) mod tool_fold;

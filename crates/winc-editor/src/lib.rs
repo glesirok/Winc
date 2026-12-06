@@ -599,11 +599,51 @@ impl Editor {
     }
 
     /// 新建一个未命名的空文档并切换到对应标签，返回标签序号（从 0 起）。
+    ///
+    /// 标签上的名字见 [`Editor::next_untitled_name`]。
     pub fn new_untitled(&mut self) -> usize {
         let id = self.allocate_id();
-        let index = self.insert_tab(Document::empty(id));
+        let mut document = Document::empty(id);
+        document.untitled_name = Some(self.next_untitled_name());
+        let index = self.insert_tab(document);
         self.active = Some(index);
         index
+    }
+
+    /// 返回新建未命名文档时取的名字 `new N`：N 是打开的未命名文档没有占用的最小正整数。
+    ///
+    /// 名字正好是 `new N` 的未命名文档占用 N（见 [`untitled_number`]），包括改成这个名字的；
+    /// 改成其他名字的不占用。
+    pub fn next_untitled_name(&self) -> String {
+        let used: Vec<usize> = (self.documents.iter())
+            .filter(|doc| doc.path.is_none() && doc.title.is_none())
+            .filter_map(|doc| untitled_number(doc.untitled_name.as_deref()?))
+            .collect();
+        // 占用的号不超过 `used.len()` 个，1 到 `used.len() + 1` 之中一定有空着的。
+        let n = (1..=used.len() + 1)
+            .find(|n| !used.contains(n))
+            .unwrap_or(1);
+        format!("new {n}")
+    }
+
+    /// 未命名文档 `id` 的名字与其他未命名文档相同时，改用新的号（见
+    /// [`Editor::next_untitled_name`]）。
+    ///
+    /// 用于恢复备份之后：旧版本的备份没有名字，恢复时按当时已打开的标签编号，之后恢复的备份记下的
+    /// 名字可能正是这个号。记下的名字照原样保留，改的是自动编的号。
+    pub fn renumber_if_taken(&mut self, id: DocumentId) {
+        let Some(index) = self.index_of(id) else {
+            return;
+        };
+        let name = self.documents[index].untitled_name.clone();
+        let taken = name.is_some()
+            && (self.documents.iter().enumerate()).any(|(i, doc)| {
+                i != index && doc.path.is_none() && doc.title.is_none() && doc.untitled_name == name
+            });
+        if taken {
+            self.documents[index].untitled_name = None;
+            self.documents[index].untitled_name = Some(self.next_untitled_name());
+        }
     }
 
     /// 关闭第 `index` 个标签并返回其文档；`index` 越界时返回 `None`。
@@ -947,6 +987,21 @@ fn replace_document(slot: &mut Document, mut fresh: Document) {
     fresh.set_align_columns(slot.aligns_columns());
     fresh.adopt_parked(slot);
     *slot = fresh;
+}
+
+/// 未命名文档的名字是 `new N`（N 为不带前导零的正整数）时返回 N，否则返回 `None`。
+pub fn untitled_number(name: &str) -> Option<usize> {
+    let digits = name.strip_prefix("new ")?;
+    if digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+/// 能否用作未命名文档的名字：不为空，首尾没有空白，不含 `/` 和 `\`（名字是另存为时默认的
+/// 文件名）。
+pub fn untitled_name_allowed(name: &str) -> bool {
+    !name.is_empty() && name.trim() == name && !name.contains(['/', '\\'])
 }
 
 /// 返回路径的最后一段（文件名或目录名），远端路径按远端的写法；没有最后一段（如根目录）时

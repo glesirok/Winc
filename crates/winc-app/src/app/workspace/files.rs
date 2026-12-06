@@ -729,11 +729,12 @@ impl App {
         }
     }
 
-    /// 返回启动时新建的文件的序号；它不是唯一的标签、已关闭或已修改时为 `None`。
+    /// 返回启动时新建的文件的序号；它不是唯一的标签、已关闭、已修改或改过名时为 `None`。
     pub(crate) fn startup_file_index(&self) -> Option<usize> {
         let index = self.editor.index_of(self.startup_file?)?;
         let doc = &self.editor.documents[index];
-        (self.editor.tab_count() == 1 && !doc.history.has_changes()).then_some(index)
+        let unused = !doc.history.has_changes() && !doc.is_named();
+        (self.editor.tab_count() == 1 && unused).then_some(index)
     }
 
     /// 窗口是否什么都没开：没有目录，标签至多是启动时新建、尚未修改的那个文件。

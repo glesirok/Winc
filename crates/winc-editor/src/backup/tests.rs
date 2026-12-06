@@ -566,3 +566,113 @@ fn backup_cursors_during_provisional_edits_point_into_the_earlier_content() {
     assert_eq!(backups.read_all()[0].selection, Selection::point(7));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn untitled_tab_names_come_back_after_a_restart() {
+    let dir = scratch("untitled-names");
+    let backups = Backups::new(&dir.join("backups"), None);
+    let mut editor = Editor::default();
+    for (i, name) in ["草稿", "new 2", "new 5"].into_iter().enumerate() {
+        editor.new_untitled();
+        editor.documents[i].untitled_name = Some(name.to_owned());
+        type_into(&mut editor.documents[i], 0, "内容");
+        let snapshot = backups.snapshot(&editor.documents[i], &untitled_name(), i);
+        snapshot.unwrap().write().unwrap();
+    }
+
+    let read = backups.read_all();
+    let saved: Vec<Option<&str>> = read.iter().map(|b| b.name.as_deref()).collect();
+    assert_eq!(saved, [Some("草稿"), Some("new 2"), Some("new 5")]);
+    let mut next = Editor::default();
+    for backup in &read {
+        next.restore_backup(backup).unwrap();
+    }
+    let names: Vec<String> = (next.documents.iter())
+        .map(|doc| doc.name().into_owned())
+        .collect();
+    assert_eq!(names, ["草稿", "new 2", "new 5"]);
+    assert!(next.documents.iter().all(Document::is_dirty));
+    // 恢复的名字照样占号。
+    next.new_untitled();
+    assert_eq!(next.active().unwrap().name(), "new 1");
+    next.new_untitled();
+    assert_eq!(next.active().unwrap().name(), "new 3");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn saved_untitled_names_come_back_as_they_were_and_numbered_tabs_avoid_them() {
+    let dir = scratch("untitled-old-names");
+    let backups = Backups::new(&dir.join("backups"), None);
+    fs::create_dir_all(backups.dir()).unwrap();
+    // 旧版本的备份头里没有名字；名字含 `/` 的头是损坏的，名字不用。第一个备份恢复时自动编的
+    // `new 1` 正是第二个备份记下的名字；最后两个备份记下了相同的名字。
+    let headers = [
+        r#"{"anchor":0,"head":0,"tab":0}"#,
+        r#"{"anchor":0,"head":0,"tab":1,"name":"new 1"}"#,
+        r#"{"anchor":0,"head":0,"tab":2,"name":"a/b"}"#,
+        r#"{"anchor":0,"head":0,"tab":3,"name":"草稿"}"#,
+        r#"{"anchor":0,"head":0,"tab":4,"name":"草稿"}"#,
+    ];
+    for (i, header) in headers.iter().enumerate() {
+        let text = format!("{MAGIC}{header}\n内容{i}");
+        fs::write(backups.dir().join(format!("untitled-{i}")), text).unwrap();
+    }
+
+    let read = backups.read_all();
+    let saved: Vec<Option<&str>> = read.iter().map(|b| b.name.as_deref()).collect();
+    assert_eq!(
+        saved,
+        [None, Some("new 1"), None, Some("草稿"), Some("草稿")]
+    );
+    let mut next = Editor::default();
+    let mut numbered = Vec::new();
+    for backup in &read {
+        let (index, _) = next.restore_backup(backup).unwrap();
+        if backup.name.is_none() {
+            numbered.push(next.documents[index].id);
+        }
+    }
+    let names = |editor: &Editor| -> Vec<String> {
+        (editor.documents.iter())
+            .map(|doc| doc.name().into_owned())
+            .collect()
+    };
+    // 记下的名字照原样恢复，同名的也保留。
+    assert_eq!(names(&next), ["new 1", "new 1", "new 2", "草稿", "草稿"]);
+    // 自动编的号与其他标签同名时改号，记下的名字不变。
+    for id in numbered {
+        next.renumber_if_taken(id);
+    }
+    assert_eq!(names(&next), ["new 3", "new 1", "new 2", "草稿", "草稿"]);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn renamed_empty_untitled_tabs_are_backed_up() {
+    let dir = scratch("named-empty");
+    let backups = Backups::new(&dir.join("backups"), None);
+    let mut editor = Editor::default();
+    editor.new_untitled();
+    editor.new_untitled();
+    // 新建的空白标签不备份；改过名的空白标签也备份，改名不算修改内容。
+    assert!(!Backups::wanted(&editor.documents[0]));
+    assert!(editor.documents[1].rename_untitled("待办"));
+    assert!(!editor.documents[1].is_dirty());
+    assert!(Backups::wanted(&editor.documents[1]));
+    let snapshot = backups.snapshot(&editor.documents[1], &untitled_name(), 1);
+    snapshot.unwrap().write().unwrap();
+
+    let read = backups.read_all();
+    assert_eq!(read.len(), 1);
+    assert!(read[0].named);
+    let mut next = Editor::default();
+    next.restore_backup(&read[0]).unwrap();
+    let doc = &next.documents[0];
+    assert_eq!(doc.name(), "待办");
+    assert!(doc.is_named());
+    assert!(!doc.is_dirty());
+    // 恢复以后仍然要备份，再次重启也还在。
+    assert!(Backups::wanted(doc));
+    let _ = fs::remove_dir_all(&dir);
+}

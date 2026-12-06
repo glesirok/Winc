@@ -807,6 +807,13 @@ impl App {
                 if crate::app::editor::compare::comparable(doc) {
                     menu.extend(self.compare_tab_entries(*id));
                 }
+                // 未命名标签改显示的名字，文件改磁盘上的文件名；输出、差异、终端等标签没有这一项。
+                if crate::app::workspace::tab_rename::renamable(doc) {
+                    menu.extend([
+                        MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::RenameTab, true),
+                    ]);
+                }
                 if path.is_some_and(|path| self.can_run_script(path)) {
                     menu.extend([
                         MenuEntry::Separator,

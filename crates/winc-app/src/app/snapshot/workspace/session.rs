@@ -278,7 +278,7 @@ fn a_file_opened_at_launch_stays_active_after_unsaved_tabs_return() {
     let names: Vec<String> = (editor.tabs().iter())
         .map(|d| d.name().into_owned())
         .collect();
-    assert_eq!(names, ["a.txt", "untitled", "Cargo.toml"]);
+    assert_eq!(names, ["a.txt", "new 1", "Cargo.toml"]);
     assert_eq!(editor.active().unwrap().name(), "Cargo.toml");
     assert!(editor.tabs()[..2].iter().all(|doc| doc.is_dirty()));
 
@@ -615,7 +615,7 @@ fn quitting_keeps_unsaved_changes_for_next_time() {
         docs,
         [
             ("main.rs".into(), true),
-            ("untitled".into(), true),
+            ("new 1".into(), true),
             ("Cargo.toml".into(), false),
             ("gone.txt".into(), true),
         ]
@@ -1412,4 +1412,28 @@ fn switching_folders_recovers_file_edits_and_untitled_drafts() {
     for path in [a, b, backup] {
         std::fs::remove_dir_all(path).unwrap();
     }
+}
+
+/// 只改未命名标签的名字时内容的版本号不变，备份仍要重写，新名字在重启后恢复。
+#[test]
+fn renaming_an_untitled_tab_rewrites_its_backup() {
+    let root = backup_root("rename-untitled");
+    let mut app = blank_app(false);
+    app.backup.root = Some(root.clone());
+    app.new_file();
+    app.run(Command::Insert("草稿".into()));
+    back_up_now(&mut app);
+    let id = app.editor.active().unwrap().id;
+    app.rename_untitled(id, "笔记");
+    back_up_now(&mut app);
+    let backups = winc_editor::backup::Backups::new(&root, None);
+    let names: Vec<Option<String>> = backups.read_all().into_iter().map(|b| b.name).collect();
+    assert_eq!(names, [Some("笔记".to_owned())]);
+    drop(app);
+
+    let mut editor = Editor::default();
+    crate::app::restore_at_launch(&mut editor, None, Some(&root));
+    let doc = editor.active().unwrap();
+    assert_eq!(doc.name(), "笔记");
+    assert!(doc.is_dirty());
 }

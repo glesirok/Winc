@@ -79,6 +79,8 @@ pub enum PromptKind {
     NewTag { at: String },
     /// 分支的新名称；`old` 为当前名称。
     RenameBranch { old: String },
+    /// 标签 `id` 的新名字：未命名标签改显示的名字，文件改文件名。
+    RenameTab { id: DocumentId },
     /// Vim 模式下查找的模式；`forward` 为真时向后文查找。
     VimSearch { forward: bool },
     /// Vim 模式的命令行。
@@ -91,11 +93,15 @@ impl PromptKind {
         matches!(self, Self::VimSearch { .. } | Self::VimCommand)
     }
 
-    /// 是否输入一段文字（储藏说明、标签名、分支名）：输入条更宽。
+    /// 是否输入一段文字（储藏说明、Git 标签名、分支名、标签页的名字）：输入条更宽。
     pub fn takes_text(&self) -> bool {
         matches!(
             self,
-            Self::Stash | Self::StashFiles(_) | Self::NewTag { .. } | Self::RenameBranch { .. }
+            Self::Stash
+                | Self::StashFiles(_)
+                | Self::NewTag { .. }
+                | Self::RenameBranch { .. }
+                | Self::RenameTab { .. }
         )
     }
 }
