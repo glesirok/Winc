@@ -1,0 +1,159 @@
+name: Fork release
+
+# 本 fork 的发布：推送 `v<VERSION>` 形式的 tag（如 `v0.2.441-1`）时，编出 Apple 芯片（arm64）的
+# dmg，建一个 GitHub Release 挂上去。
+#
+# 和官方发布的区别：没有 Apple 签名和公证（只有临时签名，首次打开要手动放行），也不配置更新
+# 通道（不跑 release/common/config.mjs：它把通道指向官方服务器，装好后会自动更新成官方版本）。
+#
+# tag 必须带数字后缀，与官方的版本号区分；必须等于 `v` 加 VERSION 文件里的版本号，且指向已合并进
+# custom 的提交，否则不构建。官方的 release.yml 也会被这个 tag 触发，但它只在 DEEIX-AI/Winc 运行，
+# 在 fork 里全部跳过。
+
+on:
+  push:
+    tags:
+      - "v*.*.*-[0-9]*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check tag
+    if: github.repository != 'DEEIX-AI/Winc'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Tag matches VERSION and is merged into custom
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="$(node release/common/version.mjs)"
+          if [[ "$TAG" != "v${version}" ]]; then
+            echo "::error::tag ${TAG} 与 VERSION 文件中的 ${version} 不一致"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/custom; then
+            echo "::error::tag ${TAG} 指向的提交没有合并进 custom"
+            exit 1
+          fi
+
+  # Windows 的远端服务进程要 MSVC 的链接器，只能在 Windows 上编；其余平台的在 macOS 那一步编。
+  windows-servers:
+    name: Windows remote servers
+    needs: check
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: ./.github/actions/build-setup
+        with:
+          target: x86_64-pc-windows-msvc
+          source-sha: ${{ github.sha }}
+      - name: Compile remote servers
+        run: cargo xtask server windows
+      - name: Check the remote servers
+        run: |
+          # PE 格式的程序以 "MZ" 开头。
+          for arch in x86_64 aarch64; do
+            [ "$(head -c 2 "target/remote-server/winc-server-Windows-$arch")" = MZ ]
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: remote-servers-windows
+          path: target/remote-server/winc-server-*
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  macos:
+    name: macOS arm64
+    needs: [check, windows-servers]
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: 0
+      TARGET: aarch64-apple-darwin
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: ./.github/actions/build-setup
+        with:
+          target: ${{ env.TARGET }}
+          source-sha: ${{ github.sha }}
+      - name: Compile
+        run: |
+          cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
+          cargo xtask icons "target/$TARGET/release/bundle/icons"
+      # Linux 和 macOS 的远端服务进程，打进应用包后才能连接这些远端主机。
+      - name: Compile remote servers
+        run: cargo xtask server
+      - name: Download Windows remote servers
+        uses: actions/download-artifact@v8
+        with:
+          name: remote-servers-windows
+          path: target/remote-server
+      # 下载的文件不保留可执行权限。
+      - name: Restore executable bits
+        run: chmod +x target/remote-server/winc-server-*
+      # 没有设置 SIGNING_MODE，打包脚本按临时签名（adhoc）处理。
+      - name: Bundle app
+        run: bash release/macos/package.sh app "$TARGET"
+      - name: Create DMG
+        run: bash release/macos/package.sh dmg "$TARGET"
+      - name: Verify DMG
+        run: bash release/macos/package.sh verify "$TARGET"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dmg
+          path: target/${{ env.TARGET }}/release/bundle/dmg/*.dmg
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    name: Publish release
+    needs: macos
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dmg
+          path: dmg
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          Apple 芯片（arm64）的 dmg，没有 Apple 签名和公证，不会自动更新。
+
+          首次打开：把 Winc 拖进「应用程序」后，在终端运行
+          `xattr -dr com.apple.quarantine /Applications/winc.app`，
+          或者在「系统设置 → 隐私与安全性」里点「仍要打开」。
+          EOF
+          gh release create "$TAG" dmg/*.dmg --verify-tag --latest --title "$TAG" \
+            --notes-file notes.md
