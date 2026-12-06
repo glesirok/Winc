@@ -23,7 +23,7 @@ use winc_config::Json;
 use winc_core::Selection;
 use winc_core::text::LineEnding;
 
-use crate::{Document, Editor, Encoding, LoadedFile, Opened, untitled_number};
+use crate::{Document, Editor, Encoding, LoadedFile, Opened};
 
 /// 备份文件第一行的前缀，用于识别文件是否由 winc 写出，以及格式版本（当前为 1）。
 const MAGIC: &str = "winc-backup 1 ";
@@ -493,19 +493,9 @@ impl Editor {
         }
 
         let index = self.new_untitled();
-        // 备份记下的名字覆盖刚编的号。`new N` 已被别的未命名文档占用时（例如旧版本的备份在它
-        // 之前恢复、编了这个号）保留刚编的号，不出现两个相同的号；其他名字照原样恢复。
-        let name = backup.name.clone().filter(|_| backup.path.is_none());
-        let taken = |name: &str| {
-            untitled_number(name).is_some()
-                && (self.documents.iter().enumerate()).any(|(i, doc)| {
-                    i != index
-                        && doc.path.is_none()
-                        && doc.title.is_none()
-                        && doc.untitled_name.as_deref() == Some(name)
-                })
-        };
-        if let Some(name) = name.filter(|name| !taken(name)) {
+        // 备份记下的名字照原样恢复，与其他标签同名也保留；没有记下名字时用刚编的号，它与之后恢复的
+        // 标签同名时由调用方改号（见 [`Editor::renumber_if_taken`]）。
+        if let Some(name) = backup.name.clone().filter(|_| backup.path.is_none()) {
             self.documents[index].untitled_name = Some(name);
         }
         let doc = &mut self.documents[index];

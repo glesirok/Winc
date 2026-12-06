@@ -601,17 +601,18 @@ fn untitled_tab_names_come_back_after_a_restart() {
 }
 
 #[test]
-fn untitled_backups_without_a_usable_name_are_numbered_without_clashes() {
+fn saved_untitled_names_come_back_as_they_were_and_numbered_tabs_avoid_them() {
     let dir = scratch("untitled-old-names");
     let backups = Backups::new(&dir.join("backups"), None);
     fs::create_dir_all(backups.dir()).unwrap();
-    // 旧版本的备份头里没有名字；名字含 `/` 的头是损坏的，名字不用；第二个备份的 `new 1` 在恢复
-    // 时已被第一个自动编的号占用。
+    // 旧版本的备份头里没有名字；名字含 `/` 的头是损坏的，名字不用。第一个备份恢复时自动编的
+    // `new 1` 正是第二个备份记下的名字；最后两个备份记下了相同的名字。
     let headers = [
         r#"{"anchor":0,"head":0,"tab":0}"#,
         r#"{"anchor":0,"head":0,"tab":1,"name":"new 1"}"#,
         r#"{"anchor":0,"head":0,"tab":2,"name":"a/b"}"#,
         r#"{"anchor":0,"head":0,"tab":3,"name":"草稿"}"#,
+        r#"{"anchor":0,"head":0,"tab":4,"name":"草稿"}"#,
     ];
     for (i, header) in headers.iter().enumerate() {
         let text = format!("{MAGIC}{header}\n内容{i}");
@@ -620,14 +621,29 @@ fn untitled_backups_without_a_usable_name_are_numbered_without_clashes() {
 
     let read = backups.read_all();
     let saved: Vec<Option<&str>> = read.iter().map(|b| b.name.as_deref()).collect();
-    assert_eq!(saved, [None, Some("new 1"), None, Some("草稿")]);
+    assert_eq!(
+        saved,
+        [None, Some("new 1"), None, Some("草稿"), Some("草稿")]
+    );
     let mut next = Editor::default();
+    let mut numbered = Vec::new();
     for backup in &read {
-        next.restore_backup(backup).unwrap();
+        let (index, _) = next.restore_backup(backup).unwrap();
+        if backup.name.is_none() {
+            numbered.push(next.documents[index].id);
+        }
     }
-    let names: Vec<String> = (next.documents.iter())
-        .map(|doc| doc.name().into_owned())
-        .collect();
-    assert_eq!(names, ["new 1", "new 2", "new 3", "草稿"]);
+    let names = |editor: &Editor| -> Vec<String> {
+        (editor.documents.iter())
+            .map(|doc| doc.name().into_owned())
+            .collect()
+    };
+    // 记下的名字照原样恢复，同名的也保留。
+    assert_eq!(names(&next), ["new 1", "new 1", "new 2", "草稿", "草稿"]);
+    // 自动编的号与其他标签同名时改号，记下的名字不变。
+    for id in numbered {
+        next.renumber_if_taken(id);
+    }
+    assert_eq!(names(&next), ["new 3", "new 1", "new 2", "草稿", "草稿"]);
     let _ = fs::remove_dir_all(&dir);
 }

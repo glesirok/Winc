@@ -626,6 +626,26 @@ impl Editor {
         format!("new {n}")
     }
 
+    /// 未命名文档 `id` 的名字与其他未命名文档相同时，改用新的号（见
+    /// [`Editor::next_untitled_name`]）。
+    ///
+    /// 用于恢复备份之后：旧版本的备份没有名字，恢复时按当时已打开的标签编号，之后恢复的备份记下的
+    /// 名字可能正是这个号。记下的名字照原样保留，改的是自动编的号。
+    pub fn renumber_if_taken(&mut self, id: DocumentId) {
+        let Some(index) = self.index_of(id) else {
+            return;
+        };
+        let name = self.documents[index].untitled_name.clone();
+        let taken = name.is_some()
+            && (self.documents.iter().enumerate()).any(|(i, doc)| {
+                i != index && doc.path.is_none() && doc.title.is_none() && doc.untitled_name == name
+            });
+        if taken {
+            self.documents[index].untitled_name = None;
+            self.documents[index].untitled_name = Some(self.next_untitled_name());
+        }
+    }
+
     /// 关闭第 `index` 个标签并返回其文档；`index` 越界时返回 `None`。
     ///
     /// 关闭活动标签后返回打开它的来源标签（见 [`Self::set_tab_opener`]）；没有来源时切换到右侧

@@ -335,6 +335,9 @@ pub(crate) fn restore_prepared(
         editor.folds = session.folds.iter().cloned().collect();
     }
 
+    // 恢复成未命名文档、却没有用备份记下的名字（旧版本的备份，或文件无法打开）的标签：自动编了号，
+    // 全部恢复以后再检查是否与其他标签同名。
+    let mut numbered = Vec::new();
     // 正文读不出来的备份不恢复（和头坏了的一样跳过），文件原样留在磁盘上。
     let mut put_back =
         |editor: &mut Editor, saved: (backup::Backup, Option<backup::BackupRead>)| {
@@ -346,6 +349,10 @@ pub(crate) fn restore_prepared(
             let doc = &editor.documents[index];
             if conflict {
                 restored.conflicts.push(doc.name().into_owned());
+            }
+            let named = backup.path.is_none() && backup.name.is_some();
+            if doc.path.is_none() && !named {
+                numbered.push(doc.id);
             }
             restored.backups.push((doc.id, backup.file));
             Some(index)
@@ -375,6 +382,9 @@ pub(crate) fn restore_prepared(
     }
     for backup in saved {
         put_back(editor, backup);
+    }
+    for id in numbered {
+        editor.renumber_if_taken(id);
     }
     editor.set_all_locked(session.is_some_and(|session| session.readonly_all));
     for path in session.iter().flat_map(|session| &session.readonly) {
