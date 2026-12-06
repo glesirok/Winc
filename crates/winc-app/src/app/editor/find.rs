@@ -698,6 +698,7 @@ impl App {
             PromptKind::StashFiles(paths) => self.git_stash_files(&input, paths),
             PromptKind::NewTag { at } => self.git_new_tag(&input, at),
             PromptKind::RenameBranch { old } => self.git_rename_branch(old, &input),
+            PromptKind::RenameTab { id } => self.rename_untitled(id, &input),
             PromptKind::VimSearch { .. } | PromptKind::VimCommand => {
                 self.vim_prompt_submit(&input);
             }

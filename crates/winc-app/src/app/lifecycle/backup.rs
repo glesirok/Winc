@@ -88,16 +88,24 @@ struct Written {
     source: Option<PathBuf>,
     /// 写入时的文档版本号（`revision`）。
     revision: u64,
+    /// 写入时未命名文档在标签上显示的名字（`Document::untitled_name`）。
+    ///
+    /// 名字写在备份头里。只改名字时版本号不变，比较名字才知道要重写，否则新名字在重启后丢失。
+    name: Option<String>,
     /// 写入的头（光标位置、标签序号等，见 [`Snapshot::header`]）；启动时恢复的备份为 `None`。
     header: Option<String>,
 }
 
 impl Written {
-    /// 这份备份是否仍是 `doc` 在备份目录 `dir` 中的最新备份：版本号、文档路径和所在目录都没变。
+    /// 这份备份是否仍是 `doc` 在备份目录 `dir` 中的最新备份：版本号、文档路径、未命名文档的名字
+    /// 和所在目录都没变。
     ///
     /// 只比较已有的值，不计算备份文件名的哈希，也不分配内存，每次事件之后都可以调用。
     fn current(&self, doc: &Document, dir: &Path) -> bool {
-        self.revision == doc.revision && self.source == doc.path && self.file.parent() == Some(dir)
+        self.revision == doc.revision
+            && self.source == doc.path
+            && self.name == doc.untitled_name
+            && self.file.parent() == Some(dir)
     }
 }
 
@@ -578,7 +586,7 @@ impl App {
         backups.file_for(doc, name)
     }
 
-    /// 记下文档 `id` 已按版本号 `revision` 备份到 `file`，同时记下文档此刻的路径（见
+    /// 记下文档 `id` 已按版本号 `revision` 备份到 `file`，同时记下文档此刻的路径和名字（见
     /// [`Written`]）。
     fn mark_written(
         &mut self,
@@ -587,11 +595,14 @@ impl App {
         revision: u64,
         header: Option<String>,
     ) {
-        let source = self.editor.document(id).and_then(|d| d.path.clone());
+        let doc = self.editor.document(id);
+        let source = doc.and_then(|d| d.path.clone());
+        let name = doc.and_then(|d| d.untitled_name.clone());
         let written = Written {
             file,
             source,
             revision,
+            name,
             header,
         };
         self.backup.written.insert(id, written);

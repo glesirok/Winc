@@ -255,6 +255,11 @@ pub(super) fn draw_goto(app: &mut App, frame: &mut Frame<'_>) {
                 t!("workspace-rename-branch-placeholder"),
                 t!("workspace-rename-branch-hint").to_owned(),
             ),
+            crate::app::PromptKind::RenameTab { .. } => (
+                t!("workspace-rename-tab-title"),
+                t!("workspace-rename-tab-placeholder"),
+                t!("workspace-rename-tab-hint").to_owned(),
+            ),
             crate::app::PromptKind::NewTag { at } => (
                 t!("workspace-tag-title"),
                 t!("workspace-tag-placeholder"),

@@ -50,6 +50,8 @@ pub enum Action {
     OpenRecentFile,
     Save,
     SaveAs,
+    /// 给当前的未命名标签改名；有路径的文件用 `RenameFile`。
+    RenameTab,
     CloseTab,
     CloseOtherTabs,
     CloseAllTabs,
@@ -564,6 +566,7 @@ impl Action {
             OpenRecentFile => t!("cmd-open-recent-file"),
             Save => t!("cmd-save"),
             SaveAs => t!("cmd-save-as"),
+            RenameTab => t!("cmd-rename-tab"),
             CloseTab => t!("cmd-close-tab"),
             CloseOtherTabs => t!("cmd-close-other-tabs"),
             CloseAllTabs => t!("cmd-close-all-tabs"),
@@ -929,10 +932,10 @@ impl Action {
             | InstallShellCommand
             | UninstallShellCommand => Group::General,
             NewFile | OpenFile | OpenFolder | OpenProject | AddFolder | SaveProjectAs
-            | RemoteConnect | RemoteDisconnect | Save | SaveAs | CloseTab | CloseOtherTabs
-            | CloseAllTabs | ReopenClosed | NextTab | PreviousTab | FocusTab1 | FocusTab2
-            | FocusTab3 | FocusTab4 | FocusTab5 | FocusTab6 | FocusTab7 | FocusTab8 | FocusTab9
-            | SwitchTab | SwitchTabBack | CloseFolder | CloseWindow | CopyPath
+            | RemoteConnect | RemoteDisconnect | Save | SaveAs | RenameTab | CloseTab
+            | CloseOtherTabs | CloseAllTabs | ReopenClosed | NextTab | PreviousTab | FocusTab1
+            | FocusTab2 | FocusTab3 | FocusTab4 | FocusTab5 | FocusTab6 | FocusTab7 | FocusTab8
+            | FocusTab9 | SwitchTab | SwitchTabBack | CloseFolder | CloseWindow | CopyPath
             | CopyRelativePath | CopyFileName | CopyAsPrompt | RevealInFinder | CopyActivePath
             | CopyKeyPath | RevealActiveFile | RevealActiveInTree | OpenInTerminal | Quit => {
                 Group::File

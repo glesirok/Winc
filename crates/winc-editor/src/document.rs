@@ -55,6 +55,7 @@ pub(crate) mod progress;
 mod provisional;
 #[cfg(test)]
 mod tests;
+mod untitled;
 
 use disk::load;
 pub(crate) use winc_config::files::sync_dir;

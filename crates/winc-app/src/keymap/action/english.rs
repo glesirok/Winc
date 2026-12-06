@@ -37,6 +37,7 @@ impl Action {
             OpenRecentFile => "Open Recent File",
             Save => "Save",
             SaveAs => "Save As",
+            RenameTab => "Rename Untitled Tab",
             CloseTab => "Close Editor",
             CloseOtherTabs => "Close Other Editors",
             CloseAllTabs => "Close All Editors",

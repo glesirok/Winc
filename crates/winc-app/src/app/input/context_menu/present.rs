@@ -807,6 +807,13 @@ impl App {
                 if crate::app::editor::compare::comparable(doc) {
                     menu.extend(self.compare_tab_entries(*id));
                 }
+                // 未命名的标签可以改名；有路径的文件在文件树中重命名。
+                if doc.is_untitled() {
+                    menu.extend([
+                        MenuEntry::Separator,
+                        MenuEntry::Item(MenuCommand::RenameTab, true),
+                    ]);
+                }
                 if path.is_some_and(|path| self.can_run_script(path)) {
                     menu.extend([
                         MenuEntry::Separator,

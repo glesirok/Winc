@@ -1444,3 +1444,29 @@ fn only_output_tabs_turned_editable_go_back_to_output() {
     assert_eq!(untitled.name(), "草稿");
     assert!(untitled.readonly_reason().is_none());
 }
+
+#[test]
+fn only_untitled_documents_can_be_renamed() {
+    let mut doc = Document::empty(DocumentId(1));
+    doc.untitled_name = Some("new 1".to_owned());
+    assert!(doc.rename_untitled("笔记"));
+    assert_eq!(doc.name(), "笔记");
+    // 只改名字不算修改内容。
+    assert!(!doc.is_dirty());
+    doc.execute(Command::Insert("草稿".into()), 10, 4);
+    assert!(doc.rename_untitled("new 2"));
+    assert!(doc.is_dirty());
+    assert!(!doc.rename_untitled("new 2"));
+    for name in ["", " 笔记", "a/b", "a\\b"] {
+        assert!(!doc.rename_untitled(name), "{name:?}");
+    }
+    assert_eq!(doc.name(), "new 2");
+
+    let mut output = Document::output(DocumentId(2), "输出", "");
+    assert!(!output.rename_untitled("笔记"));
+    assert_eq!(output.name(), "输出");
+    let path = std::path::PathBuf::from("/项目/a.txt");
+    let mut file = Document::missing(DocumentId(3), path, None);
+    assert!(!file.rename_untitled("笔记"));
+    assert_eq!(file.name(), "a.txt");
+}

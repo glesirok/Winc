@@ -141,6 +141,13 @@ impl App {
             OpenRecent => self.open_recent_folders(),
             OpenRecentFile => self.open_recent_files(),
             Save => self.save_active(),
+            RenameTab => {
+                let untitled = self.editor.active().filter(|doc| doc.is_untitled());
+                match untitled.map(|doc| doc.id) {
+                    Some(id) => self.open_untitled_rename(id),
+                    None => return false,
+                }
+            }
             SaveAs => {
                 if let Some(id) = self
                     .editor

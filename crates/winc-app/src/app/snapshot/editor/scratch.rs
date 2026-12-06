@@ -136,3 +136,61 @@ fn saving_an_untitled_file_suggests_the_extension_of_its_language() {
     assert_eq!(app.save_name(id), "new 2.json");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 未命名的标签可以从标签菜单和命令面板改名：输入框预填现在的名字，去掉首尾空白，为空时不改，
+/// 含有 `/` 或 `\` 时不改并提示；只改名字不算修改内容。有路径的文件没有这一项。
+#[test]
+fn untitled_tabs_are_renamed_from_the_tab_menu_and_the_palette() {
+    use crate::app::input::context_menu::{MenuCommand, MenuTarget};
+    use crate::keymap::Action;
+    let dir = sample_folder("scratch-rename");
+    let mut app = blank_app(false);
+    app.new_file();
+    let id = app.editor.active().unwrap().id;
+    let offered = |app: &mut App, id| {
+        app.open_context_menu(MenuTarget::Tab(id), (0.0, 0.0));
+        let found = (menu_commands(app).into_iter()).find(|(c, _)| *c == MenuCommand::RenameTab);
+        app.overlays.context_menu = None;
+        found.map(|(_, enabled)| enabled)
+    };
+    assert_eq!(offered(&mut app, id), Some(true));
+
+    app.open_context_menu(MenuTarget::Tab(id), (0.0, 0.0));
+    app.run_menu_command(MenuCommand::RenameTab);
+    assert_eq!(app.focus, Focus::Prompt);
+    assert_eq!(app.bars.prompt_kind, PromptKind::RenameTab { id });
+    let field = app.bars.goto_input.as_mut().unwrap();
+    assert_eq!(field.selected_text(), "new 1");
+    field.set_text("  草稿  ");
+    app.submit_prompt();
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.name(), "草稿");
+    assert!(!doc.is_dirty());
+
+    let rename = |app: &mut App, input: &str| {
+        assert!(app.run_action(Action::RenameTab));
+        let field = app.bars.goto_input.as_mut().unwrap();
+        assert_eq!(field.selected_text(), "草稿");
+        field.set_text(input);
+        app.submit_prompt();
+    };
+    rename(&mut app, "   ");
+    assert!(app.notices.is_empty());
+    rename(&mut app, "a/b");
+    assert_eq!(
+        app.notices.take_text().as_deref(),
+        Some("标签页名称不能包含「/」或「\\」")
+    );
+    rename(&mut app, "a\\b");
+    assert_eq!(app.editor.active().unwrap().name(), "草稿");
+    // 改了名的标签不再占用原来的号。
+    app.new_file();
+    assert_eq!(app.editor.active().unwrap().name(), "new 1");
+
+    app.open_path(&dir.join("a.txt"));
+    let file = app.editor.active().unwrap().id;
+    assert_eq!(offered(&mut app, file), None);
+    assert!(!app.run_action(Action::RenameTab));
+    assert!(app.bars.goto_input.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
