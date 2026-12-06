@@ -207,16 +207,16 @@ impl Backups {
         }
     }
 
-    /// 是否需要备份 `doc`：有未保存的修改（或是用户改过名的未命名文档，内容为空也备份，见
-    /// [`Document::is_named`]）、可编辑、不是输出标签，且内容整份在内存里（不是按需从磁盘读的大
-    /// 文件 `LargeText`：它的原文在磁盘上，退出时仍然询问是否保存）。
+    /// 是否需要备份 `doc`：有未保存的修改或是未命名文档（见 [`Document::is_untitled`]，内容为空、
+    /// 没改过名也备份，重启后标签仍在）、可编辑、不是输出标签，且内容整份在内存里（不是按需从磁盘
+    /// 读的大文件 `LargeText`：它的原文在磁盘上，退出时仍然询问是否保存）。
     ///
     /// 不限大小：大的文档也整份备份，只是备份间隔更长（winc-app 的 `backup_delay`）；写入时按块
     /// 流式写出，不另外复制整个文档。
     ///
     /// 正在预览的 SVG 仍然备份：预览只是暂时只读，内容仍然是用户未保存的修改。
     pub fn wanted(doc: &Document) -> bool {
-        (doc.was_dirty() || doc.is_named())
+        (doc.was_dirty() || doc.is_untitled())
             && doc.text_editable()
             && doc.title.is_none()
             && doc.text().rope().is_some()
