@@ -520,8 +520,9 @@ fn backups_during_provisional_edits_keep_the_earlier_content() {
     let name = untitled_name();
     backups.snapshot(doc, &name, 0).unwrap().write().unwrap();
     assert_eq!(backups.read_all()[0].text().unwrap(), "foo(foo)\n");
-    // 开始时没有未保存的修改：临时修改不需要备份。
+    // 开始时没有未保存的修改：文件的临时修改不需要备份（未命名文档总是备份）。
     let mut clean = Document::from_text(crate::DocumentId(9), "foo\n");
+    clean.path = Some(dir.join("clean.txt"));
     clean.begin_provisional();
     clean.set_selections(vec![Selection::new(0, 3)], 0);
     clean.execute_provisional(
@@ -655,8 +656,7 @@ fn renamed_empty_untitled_tabs_are_backed_up() {
     let mut editor = Editor::default();
     editor.new_untitled();
     editor.new_untitled();
-    // 新建的空白标签不备份；改过名的空白标签也备份，改名不算修改内容。
-    assert!(!Backups::wanted(&editor.documents[0]));
+    // 改过名的空白标签也备份，改名不算修改内容。
     assert!(editor.documents[1].rename_untitled("待办"));
     assert!(!editor.documents[1].is_dirty());
     assert!(Backups::wanted(&editor.documents[1]));
@@ -674,5 +674,57 @@ fn renamed_empty_untitled_tabs_are_backed_up() {
     assert!(!doc.is_dirty());
     // 恢复以后仍然要备份，再次重启也还在。
     assert!(Backups::wanted(doc));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn empty_untitled_tabs_are_backed_up_and_come_back() {
+    let dir = scratch("empty-untitled");
+    let backups = Backups::new(&dir.join("backups"), None);
+    let mut editor = Editor::default();
+    editor.new_untitled();
+    editor.new_untitled();
+    // 新建的空白标签没改名、没修改也备份；输入过又删空的也一样。
+    assert!(!editor.documents[0].is_dirty());
+    assert!(Backups::wanted(&editor.documents[0]));
+    let doc = &mut editor.documents[1];
+    type_into(doc, 0, "abc");
+    let before = doc.selection;
+    let change = winc_core::edit::Change {
+        start: 0,
+        removed: "abc".into(),
+        inserted: String::new(),
+    };
+    doc.apply(Transaction::new(
+        vec![change],
+        before,
+        Selection::point(0),
+        EditKind::Other,
+    ));
+    assert_eq!(doc.text().rope().unwrap().to_string(), "");
+    assert!(Backups::wanted(doc));
+    for (tab, doc) in editor.documents.iter().enumerate() {
+        let snapshot = backups.snapshot(doc, &untitled_name(), tab);
+        snapshot.unwrap().write().unwrap();
+    }
+
+    let mut read = backups.read_all();
+    read.sort_by_key(|backup| backup.tab);
+    let mut next = Editor::default();
+    for backup in &read {
+        next.restore_backup(backup).unwrap();
+    }
+    let names: Vec<String> = next
+        .documents
+        .iter()
+        .map(|d| d.name().into_owned())
+        .collect();
+    assert_eq!(names, ["new 1", "new 2"]);
+    for doc in &next.documents {
+        assert_eq!(doc.text().rope().unwrap().to_string(), "");
+        assert!(!doc.is_dirty());
+        // 恢复以后仍然要备份，再次重启也还在。
+        assert!(Backups::wanted(doc));
+    }
     let _ = fs::remove_dir_all(&dir);
 }

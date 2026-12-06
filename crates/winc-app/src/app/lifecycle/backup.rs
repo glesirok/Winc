@@ -629,11 +629,12 @@ impl App {
         let Some(backups) = self.backups() else {
             return (writes, removes, unchanged);
         };
+        let placeholder = self.unused_startup_file();
 
         for index in 0..self.editor.documents.len() {
             let doc = &self.editor.documents[index];
             let id = doc.id;
-            if !Backups::wanted(doc) {
+            if !Backups::wanted(doc) || placeholder == Some(id) {
                 if let Some(old) = self.backup.written.remove(&id) {
                     removes.push((id, old.file));
                 }
@@ -696,9 +697,10 @@ impl App {
             return false;
         };
         let backups = Backups::new(root, self.editor.root());
+        let placeholder = self.unused_startup_file();
         let mut tracked = 0;
         let changed = self.editor.documents.iter().any(|doc| {
-            let wanted = Backups::wanted(doc);
+            let wanted = Backups::wanted(doc) && placeholder != Some(doc.id);
             match self.backup.written.get(&doc.id) {
                 None => wanted,
                 Some(written) => {
@@ -713,10 +715,11 @@ impl App {
 
     /// 待写的备份里最大的那份内容的字节数（等多久再写按它算，见 [`backup_delay`]）。
     fn largest_pending_backup(&self) -> usize {
+        let placeholder = self.unused_startup_file();
         self.editor
             .documents
             .iter()
-            .filter(|doc| Backups::wanted(doc))
+            .filter(|doc| Backups::wanted(doc) && placeholder != Some(doc.id))
             .filter(|doc| {
                 self.backup
                     .written
@@ -812,6 +815,15 @@ impl App {
         self.config.hot_exit != Some(false)
             && Backups::wanted(doc)
             && self.backup.written.contains_key(&doc.id)
+    }
+
+    /// 启动时按设置新建、还没用过的空文件（见 [`App::startup_file_index`]）；没有时为 `None`。
+    ///
+    /// 其他未命名标签都备份（见 [`Backups::wanted`]），只有它不备份：它不是用户开的标签，下次
+    /// 启动时按设置重新新建，打开第一个文件时照旧被替换。
+    fn unused_startup_file(&self) -> Option<DocumentId> {
+        let index = self.startup_file_index()?;
+        Some(self.editor.documents[index].id)
     }
 
     /// 退出前备份全部未保存的内容：等待后台正在写的一批完成，再同步写入内容或头部有变化的文档
