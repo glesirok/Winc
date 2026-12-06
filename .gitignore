@@ -6,4 +6,5 @@ docs/
 .idea/
 .devin/
 .claude/
-.codex//CLAUDE.local.md
+.codex/
+/CLAUDE.local.md
