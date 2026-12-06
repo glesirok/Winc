@@ -541,6 +541,9 @@ pub struct Document {
     /// 未命名文档在标签上显示的名字（见 [`Document::make_untitled`]）；为 `None` 时显示
     /// `untitled`。有路径时不使用。
     pub untitled_name: Option<String>,
+    /// 是否由 [`Document::make_untitled`] 从输出标签转来：[`Document::make_output`] 只把这样的
+    /// 文档恢复为输出标签，普通的未命名文档同样有 `untitled_name`，不能据此判断。
+    from_output: bool,
     /// 未命名文档的初始文本是否为空。
     empty_origin: bool,
     /// 阅读标签的内容：编辑区显示排版后的 Markdown，没有可切换的源代码，文本为空。
@@ -676,6 +679,7 @@ impl Document {
             rendered: false,
             title: None,
             untitled_name: None,
+            from_output: false,
             empty_origin: text.rope().is_some_and(|rope| rope.len_chars() == 0),
             reading: None,
             revision: 0,
@@ -759,18 +763,21 @@ impl Document {
         }
         if let Some(title) = self.title.take() {
             self.untitled_name = Some(title);
+            self.from_output = true;
             self.empty_origin = self.text.end_pos() == 0;
             self.readonly = false;
         }
     }
 
-    /// 把 [`Document::make_untitled`] 转出的未命名文档恢复为只读的输出标签。
+    /// 把 [`Document::make_untitled`] 转出的未命名文档恢复为只读的输出标签；其他文档不做处理。
     pub fn make_output(&mut self) {
         if self.path.is_none()
+            && self.from_output
             && let Some(name) = self.untitled_name.take()
         {
             self.title = Some(name);
             self.readonly = true;
+            self.from_output = false;
         }
     }
 

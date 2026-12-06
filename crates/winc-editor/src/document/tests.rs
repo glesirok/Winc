@@ -1424,3 +1424,23 @@ fn restoring_an_untitled_backup_keeps_an_empty_baseline() {
     output.execute(Command::Backspace { word: false }, 10, 4);
     assert!(output.is_dirty());
 }
+
+#[test]
+fn only_output_tabs_turned_editable_go_back_to_output() {
+    let mut output = Document::output(DocumentId(1), "标准输入", "a\n");
+    output.make_untitled();
+    assert_eq!(output.title, None);
+    assert_eq!(output.name(), "标准输入");
+    assert!(output.readonly_reason().is_none());
+    output.make_output();
+    assert_eq!(output.title.as_deref(), Some("标准输入"));
+    assert!(output.readonly_reason().is_some());
+
+    // 其他未命名文档也有显示的名字，但不是输出标签，不能变成只读的输出标签。
+    let mut untitled = Document::empty(DocumentId(2));
+    untitled.untitled_name = Some("草稿".to_owned());
+    untitled.make_output();
+    assert_eq!(untitled.title, None);
+    assert_eq!(untitled.name(), "草稿");
+    assert!(untitled.readonly_reason().is_none());
+}
